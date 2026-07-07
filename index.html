@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-select=none">
+    <title>Stack Tower</title>
+    <style>
+        body { margin: 0; background: #111; font-family: 'Segoe UI', sans-serif; overflow: hidden; color: white; text-align: center; touch-action: manipulation; }
+        canvas { display: block; background: linear-gradient(#1a1a2e, #16213e); margin: auto; }
+        
+        .screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(10, 10, 25, 0.95); display: none; flex-direction: column;
+            align-items: center; justify-content: center; z-index: 10; padding: 20px; box-sizing: border-box;
+        }
+        #menu { display: flex; }
+        
+        button {
+            padding: 12px 25px; font-size: 18px; margin: 10px; cursor: pointer;
+            background: #e94560; color: white; border: none; border-radius: 8px; width: 200px;
+        }
+        button:hover { background: #ff4d6d; transform: scale(1.05); }
+        
+        .info-btn { 
+            position: absolute; top: 15px; right: 15px; width: 35px; height: 35px;
+            border-radius: 50%; border: 2px solid #e94560; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; font-weight: bold;
+        }
+        
+        #score-hud {
+            position: absolute; top: 5%; width: 100%; font-size: 50px;
+            font-weight: 900; pointer-events: none; z-index: 5; text-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+        .note { position: absolute; bottom: 10px; width: 100%; font-size: 11px; color: #555; }
+        .danger { background: #4e4e6a; font-size: 14px; margin-top: 20px; }
+        #info p { max-width: 400px; line-height: 1.6; }
+    </style>
+</head>
+<body>
+
+    <div id="score-hud">0</div>
+
+    <!-- Main Menu -->
+    <div id="menu" class="screen">
+        <h1 style="letter-spacing: 5px;">STACK TOWER</h1>
+        <p id="high-score-display">High Score: 0</p>
+        <button onclick="startGame()">PLAY</button>
+        <button class="danger" onclick="resetSave()">Clear Save Data</button>
+        <div class="info-btn" onclick="showScreen('info')">i</div>
+    </div>
+
+    <!-- Info Screen -->
+    <div id="info" class="screen">
+        <h2>HOW TO PLAY</h2>
+        <p>Wait for the block to align, Click to stack it!</p>
+        <p>If the block isn't perfectly aligned the missed edges get cut off.</p>
+        <button onclick="showScreen('menu')">BACK</button>
+    </div>
+
+    <!-- Pause Menu -->
+    <div id="pause" class="screen">
+        <h1>PAUSED</h1>
+        <button onclick="togglePause()">RESUME</button>
+        <button onclick="location.reload()">MAIN MENU</button>
+    </div>
+
+    <div class="note">ESC to pause • Responsive Mode Active</div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const hud = document.getElementById('score-hud');
+    
+    let blocks = [], score = 0, speed = 2.5, direction = 1;
+    let gameActive = false, isPaused = false;
+    let highScore = localStorage.getItem('stackTowerHS') || 0;
+    let blockHeight;
+
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        blockHeight = canvas.height * 0.05; 
+        if (gameActive) draw(); 
+    }
+
+    function showScreen(id) {
+        document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
+        document.getElementById(id).style.display = 'flex';
+        gameActive = false;
+    }
+
+    function startGame() {
+        document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
+        score = 0; 
+        speed = Math.max(canvas.width * 0.008, 3); 
+        blocks = [];
+        const initialWidth = Math.min(canvas.width * 0.6, 300); 
+        blocks.push({ 
+            x: (canvas.width - initialWidth) / 2, 
+            y: canvas.height - blockHeight * 3, 
+            w: initialWidth, 
+            h: blockHeight, 
+            color: '#333' 
+        });
+        spawnNext();
+        gameActive = true;
+        isPaused = false;
+        loop();
+    }
+
+    function spawnNext() {
+        const prev = blocks[blocks.length - 1];
+        const color = `hsl(${score * 15 % 360}, 65%, 55%)`;
+        blocks.push({ x: 0, y: prev.y - blockHeight, w: prev.w, h: blockHeight, color: color, moving: true });
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        blocks.forEach((b) => {
+            ctx.fillStyle = b.color;
+            ctx.fillRect(b.x, b.y, b.w, b.h);
+            ctx.strokeStyle = "rgba(255,255,255,0.1)";
+            ctx.strokeRect(b.x, b.y, b.w, b.h);
+        });
+    }
+
+    function loop() {
+        if (!gameActive || isPaused) return;
+        const cur = blocks[blocks.length - 1];
+        if (cur.moving) {
+            cur.x += direction * speed;
+            if (cur.x + cur.w > canvas.width || cur.x < 0) direction *= -1;
+        }
+        draw();
+        hud.innerText = score;
+        requestAnimationFrame(loop);
+    }
+
+    function handleInput() {
+        if (!gameActive || isPaused) return;
+        const cur = blocks[blocks.length - 1];
+        const prev = blocks[blocks.length - 2];
+        cur.moving = false;
+        const diff = cur.x - prev.x;
+        const overlap = cur.w - Math.abs(diff);
+
+        if (overlap <= 0) {
+            gameOver();
+        } else {
+            if (diff > 0) {
+                cur.w = overlap;
+            } else {
+                cur.x = prev.x;
+                cur.w = overlap;
+            }
+            score++;
+            speed += 0.15;
+            if (cur.y < canvas.height / 2) {
+                blocks.forEach(b => b.y += blockHeight);
+            }
+            spawnNext();
+        }
+    }
+
+    function gameOver() {
+        gameActive = false;
+        if (score > highScore) {
+            highScore = score;
+            localStorage.setItem('stackTowerHS', highScore);
+        }
+        alert("GAME OVER\nScore: " + score);
+        showScreen('menu');
+        updateHSUI();
+    }
+
+    function togglePause() {
+        if (document.getElementById('menu').style.display === 'flex' || 
+            document.getElementById('info').style.display === 'flex') return;
+        isPaused = !isPaused;
+        document.getElementById('pause').style.display = isPaused ? 'flex' : 'none';
+        if (!isPaused) loop();
+    }
+
+    function resetSave() {
+        if (confirm("Delete high score and save?")) {
+            localStorage.removeItem('stackTowerHS');
+            highScore = 0;
+            updateHSUI();
+        }
+    }
+
+    function updateHSUI() {
+        document.getElementById('high-score-display').innerText = "High Score: " + highScore;
+    }
+
+    window.addEventListener('resize', resize);
+    window.addEventListener('mousedown', (e) => { if(e.target.tagName !== 'BUTTON') handleInput(); });
+    window.addEventListener('touchstart', (e) => { 
+        if(e.target.tagName !== 'BUTTON') {
+            e.preventDefault(); 
+            handleInput(); 
+        }
+    }, {passive: false});
+    window.addEventListener('keydown', (e) => { if (e.key === "Escape") togglePause(); });
+
+    resize();
+    updateHSUI();
+</script>
+</body>
+</html>
+
